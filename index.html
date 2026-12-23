@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:,">
+<title>Muhammad Academy — sertifikatni özbekça öqiş</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#182335;color:#fff;font:600 16px/1.4 Montserrat,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;overscroll-behavior:none}
+#view{position:fixed;left:0;top:0;transform-origin:0 0}
+#cam{display:block}
+#uz{position:absolute;left:0;top:0;width:1123px;height:794px;transform-origin:0 0;isolation:isolate;will-change:transform;
+ -webkit-mask:url(mask.png) 0 0/100% 100% no-repeat;mask:url(mask.png) 0 0/100% 100% no-repeat}
+#uz img{display:block;width:100%;height:100%;mix-blend-mode:multiply}
+#msg{position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));display:flex;justify-content:center;pointer-events:none}
+#msg p{margin:0;padding:10px 16px;border-radius:14px;background:#182335e6;text-align:center;max-width:460px}
+#msg.ok{opacity:0;transition:opacity .4s 1.2s}#msg.ok p{background:#99f901;color:#182335}
+#bar{position:fixed;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+@media(orientation:landscape) and (max-height:560px){#bar{left:auto;right:calc(12px + env(safe-area-inset-right));flex-direction:column}}
+button{font:inherit;font-weight:700;border:0;border-radius:14px;padding:0 18px;min-height:48px;background:#99f901;color:#182335}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#full{position:fixed;inset:0;background:#182335;display:flex;flex-direction:column}
+#full div{flex:1;overflow:auto;display:flex}
+#full img{display:block;margin:auto;width:max(100vw,760px);height:auto}
+@media(orientation:landscape){#full img{width:min(100vw,calc((100vh - 76px)*1.414))}}
+#full nav{padding:14px;padding-bottom:calc(14px + env(safe-area-inset-bottom));display:flex;justify-content:center}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="view"><canvas id="cam" width="1" height="1"></canvas><div id="uz" hidden><img src="uz.png" alt=""></div></div>
+<div id="msg" role="status"><p id="t">Kamera tayyorlanmoqda…</p></div>
+<div id="bar"><button id="retry" hidden>Kamerani yoqiş</button><button id="open">Töliq öqiş</button></div>
+<div id="full" hidden><div><img src="uz.png" alt="Ingliz tili sertifikati. Uşbu sertifikat egasi King English kursida öz darajasini muvaffaqiyatli yakunladi va keyingi darajaga ötdi."></div><nav><button id="close">Kameraga qaytiş</button></nav></div>
+<script type="module">
+import {Tracker,gray,pyramid,apply} from './tracker.js';
+const $=i=>document.getElementById(i), cam=$('cam'), uz=$('uz');
+const say=(s,ok)=>{if($('t').textContent!==s)$('t').textContent=s;$('msg').className=ok?'ok':''};
+const fail=s=>{say(s);$('retry').hidden=false};
+$('open').onclick=()=>$('full').hidden=false;
+$('close').onclick=()=>$('full').hidden=true;
+$('retry').onclick=()=>location.reload();
+const FIND='Kamerani sertifikatga töğrilang. U ekranga töliq siğsin.';
+// Page areas that differ on every copy: the name and the signatures.
+const SKIP=[[236,244,1123,307],[290,585,870,655],[850,540,1050,740]];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+async function loadPage(){const i=new Image;i.src='target.jpg';await i.decode();const c=document.createElement('canvas');c.width=1123;c.height=794;
+  const g=c.getContext('2d');g.drawImage(i,0,0,1123,794);return new Tracker(gray(g.getImageData(0,0,1123,794).data,1123,794),SKIP)}
+
+async function start(){
+  if(!navigator.mediaDevices?.getUserMedia)return fail('Bu dasturda kamera oçilmaydi. Sahifani Chrome yoki Safari brauzerida oçing yoki «Töliq öqiş»ni bosing.');
+  const libs=Promise.all([loadPage(),import('./lib/mindar-image.prod.js')]);libs.catch(()=>{});
+  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}})}
+  catch(e){return fail('Kameraga ruxsat berilmadi. Ruxsat berib, qayta urinib köring yoki «Töliq öqiş»ni bosing.')}
+  const v=document.createElement('video');v.muted=true;v.playsInline=true;v.setAttribute('playsinline','');v.srcObject=stream;await v.play();
+  while(!v.videoWidth)await sleep(30);
+  const ctx=cam.getContext('2d',{alpha:false}),small=document.createElement('canvas'),sg=small.getContext('2d',{willReadFrequently:true});
+  let H=null,misses=0,tracker,ctrl,rgba,scale,vw=0,vh=0,searching=false,paper=[null,null];
+
+  const layout=()=>{if(!vw)return;const s=Math.min(innerWidth/vw,innerHeight/vh);$('view').style.transform=`translate(${(innerWidth-vw*s)/2}px,${(innerHeight-vh*s)/2}px) scale(${s})`};
+  addEventListener('resize',layout);
+  function size(){ // also runs when the phone is turned
+    vw=v.videoWidth;vh=v.videoHeight;cam.width=vw;cam.height=vh;scale=640/Math.max(vw,vh);small.width=Math.round(vw*scale);small.height=Math.round(vh*scale);H=null;ctrl=null;layout()}
+
+  function place(){const k=1/scale,h=[H[0]*k,H[1]*k,H[2]*k,H[3]*k,H[4]*k,H[5]*k,H[6],H[7],1];
+    uz.style.transform=`matrix3d(${[h[0],h[3],0,h[6],h[1],h[4],0,h[7],0,0,1,0,h[2],h[5],0,1].map(n=>n.toFixed(9)).join()})`;
+    // Take the paper's colour from blank spots left and right, so the patches blend in.
+    [[[262,230],[262,560],[262,360]],[[1095,230],[1095,360],[1085,290]]].forEach((p,i)=>{const c=[];
+      for(const q of p){const[x,y]=apply(H,...q).map(Math.round);if(x<1||y<1||x>=small.width-1||y>=small.height-1)continue;const o=[0,0,0];for(let b=-1;b<2;b++)for(let a=-1;a<2;a++){const j=((y+b)*small.width+x+a)*4;for(let n=0;n<3;n++)o[n]+=rgba[j+n]/9}c.push(o)}
+      if(!c.length)return;c.sort((a,b)=>a[1]-b[1]);const m=c[c.length>>1];paper[i]=paper[i]?paper[i].map((o,n)=>o*.8+m[n]*.2):m});
+    const[l,r]=[paper[0]||paper[1],paper[1]||paper[0]].map(c=>c?`rgb(${c.map(Math.round)})`:'#fff');uz.style.background=`linear-gradient(to right,${l} 23%,${r} 97%)`;uz.hidden=false}
+
+  function frame(){
+    if(document.hidden||!v.videoWidth)return;
+    if(v.videoWidth!==vw||v.videoHeight!==vh)size();
+    ctx.drawImage(v,0,0,vw,vh);
+    if(!tracker)return;
+    sg.drawImage(v,0,0,small.width,small.height);rgba=sg.getImageData(0,0,small.width,small.height).data;
+    if(!H)return;
+    const pyr=pyramid(gray(rgba,small.width,small.height),3);
+    const r=tracker.track(H,pyr,false)||tracker.track(H,pyr,true);
+    if(r){misses=0;
+      // Hold still when the hand is still; follow at once when it moves.
+      const d=Math.max(...[[236,0],[1123,0],[1123,794],[236,794]].map(p=>{const a=apply(H,...p),b=apply(r.H,...p);return Math.hypot(a[0]-b[0],a[1]-b[1])})),a=Math.min(1,.25+d/2);
+      H=H.map((o,i)=>o+(r.H[i]-o)*a);place();say('Matn endi özbekça',true)}
+    else if(++misses>6){H=null;paper=[null,null];uz.hidden=true;say(FIND)}
+  }
+  const next=v.requestVideoFrameCallback?f=>v.requestVideoFrameCallback(f):f=>requestAnimationFrame(f);
+  const loop=()=>{try{frame()}catch(e){console.error(e)}next(loop)};size();next(loop);
+
+  const [tr,{Controller}]=await libs;
+  // First sighting: a feature detector finds the page anywhere in the frame, then the tracker takes over.
+  const snap=document.createElement('canvas');
+  // The detector turns square input by 90 degrees, so a square frame loses two rows.
+  async function makeCtrl(){snap.width=small.width;snap.height=small.height-(small.width===small.height?2:0);const c=new Controller({inputWidth:snap.width,inputHeight:snap.height,maxTrack:1});await c.addImageTargets('target.mind');return c}
+  let c0=await makeCtrl(),dim=[c0.inputWidth,c0.inputHeight];tracker=tr;say(FIND);
+  for(;;){
+    if(H||document.hidden||!$('full').hidden||!rgba){await sleep(80);continue}
+    const fits=()=>dim[0]===small.width&&Math.abs(dim[1]-small.height)<3;
+    if(!fits()){c0.worker.terminate();c0=await makeCtrl();dim=[c0.inputWidth,c0.inputHeight];continue}
+    snap.getContext('2d').drawImage(small,0,0);const px=snap.getContext('2d').getImageData(0,0,dim[0],dim[1]).data;
+    const t=c0.inputLoader.loadInput(snap),m=(await c0._detectAndMatch(t,[0])).modelViewTransform;t.dispose();
+    if(m&&fits()){
+      const f=c0.projectionTransform[0][0],cx=dim[0]/2,cy=dim[1]/2,s=c0.markerDimensions[0][0]/1123;
+      const[a,b,c]=m;let h=[f*a[0]*s+cx*c[0]*s,f*a[1]*s+cx*c[1]*s,f*a[3]+cx*c[3],f*b[0]*s+cy*c[0]*s,f*b[1]*s+cy*c[1]*s,f*b[3]+cy*c[3],c[0]*s,c[1]*s,c[3]];h=h.map(x=>x/h[8]);
+      const r=tracker.track(h,pyramid(gray(px,...dim),3),true);if(r){H=r.H;misses=0}
+    }
+    await sleep(60);
+  }
+}
+start().catch(e=>{console.error(e);fail('Kamera rejimi bu telefonda işlamadi. «Töliq öqiş»ni bosing.')});
+</script>
+</body>
+</html>
